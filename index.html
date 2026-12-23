@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>還有幾天</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="還有幾天">
+<meta name="claude:search" content="每月繳費追蹤原型。新增帳單、登記收到帳單、標記已繳、確認入帳並產生下一期。紅線加鎖表示繳費期限。">
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700&family=Noto+Serif+TC:wght@700&display=swap');
+:root{color-scheme:light;--bg:#eef3f1;--card:#fff;--ink:#182b3a;--dim:#566873;--line:#c5d2ce;--red:#c22532;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#111c23;--card:#192832;--ink:#e6efec;--dim:#9db0b8;--line:#34474f;--red:#ff6b73}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#111c23;--card:#192832;--ink:#e6efec;--dim:#9db0b8;--line:#34474f;--red:#ff6b73}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 'Noto Sans TC',system-ui,sans-serif}
+main{max-width:34rem;margin:auto;padding:1rem}
+h1,h2{font-family:'Noto Serif TC',serif;margin:0}
+h1{font-size:1.7rem}h2{font-size:1.1rem;margin:1.6rem 0 .5rem}
+article{background:var(--card);border:1px solid var(--line);padding:.8rem 1rem;margin-bottom:.6rem}
+.row{display:flex;justify-content:space-between;gap:.5rem;flex-wrap:wrap;align-items:center}
+.due{border-top:3px solid var(--red);color:var(--red);font-weight:700;margin:.5rem 0;padding-top:.3rem}
+.dim{color:var(--dim);font-size:.9rem}
+.warn{color:var(--red);font-weight:700}
+input,button,select{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:4px;padding:.45rem .7rem;min-height:2.75rem}
+input,select{width:100%}
+button{cursor:pointer}
+button.go{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+label{display:block;margin:.6rem 0;font-size:.9rem}
+summary{cursor:pointer;font-weight:700;padding:.6rem 0}
+header{display:flex;justify-content:space-between;align-items:center;padding:.6rem 1rem}
+header button{width:3rem;height:3rem;border-radius:50%;font-size:1.6rem;padding:0}
+main{padding:0}#add{padding:0 1rem 1rem}#add[hidden]{display:none}
+h2{background:#555;color:#fff;margin:0;padding:.45rem 1rem;font:400 1.4rem 'Noto Sans TC',sans-serif}
+article{margin:0;border:0;border-left:8px solid var(--c);border-bottom:1px solid var(--line)}
+.head{display:flex;justify-content:space-between;gap:.8rem;width:100%;border:0;background:none;text-align:left;padding:0}
+.name{font-size:1.2rem}.left{white-space:nowrap;font-size:1.15rem;color:var(--dim)}
+.empty{padding:1rem}
+</style>
+</head>
+<body>
+<main>
+<header><h1>所有帳單</h1><button id="plus" aria-label="新增帳單">＋</button></header>
+<div id="add" hidden>
+<label>名稱<input id="n" placeholder="例如：電費"></label>
+<label>繳費週期<select id="m"><option value="1">每月</option><option value="2">每兩個月</option><option value="6">每半年</option><option value="12">每年</option></select></label>
+<label>預估收單日<input id="e" type="date"></label>
+<label>這一期的推定繳費期限（不能早於收單日）<input id="d" type="date"></label>
+<button class="go" id="save">新增帳單</button> <span id="err" class="warn" role="alert"></span>
+</div>
+<div id="list"></div>
+<p><button id="undo" hidden>復原上一步</button></p>
+</main>
+<script>
+const $=id=>document.getElementById(id),K='bill-line-v1';
+let bills=[],prev=null,arm=null,open=null;
+try{bills=JSON.parse(localStorage.getItem(K))||[]}catch(x){}
+const iso=d=>new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+const today=()=>iso(new Date());
+const plus=n=>{const d=new Date();d.setDate(d.getDate()+n);return iso(d)};
+const diff=s=>Math.round((Date.parse(s)-Date.parse(today()))/864e5);
+const nextCycle=(s,day,k)=>{const [y,m]=s.split('-').map(Number);const x=m-1+k,last=new Date(y,x+1,0).getDate();return iso(new Date(y,x,Math.min(day,last)))};
+const esc=s=>s.replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const when=s=>{const n=diff(s);return n<0?'已過 '+-n+' 天':n?'剩 '+n+' 天':'就是今天'};
+function commit(fn){prev=JSON.stringify(bills);fn();arm=null;open=null;store();draw()}
+function store(){try{localStorage.setItem(K,JSON.stringify(bills))}catch(x){}}
+function card(b,i,x){
+ const btn=(a,t,go)=>`<button ${go?'class="go"':''} data-a="${a}" data-i="${i}">${t}</button>`;
+ let act='';
+ if(b.s==='wait')act=`<label>帳單上的實際期限<input type="date" id="r${i}" value="${b.due}"></label>`+btn('got','收到帳單',1)+(diff(b.ck)<=0?btn('later','還沒到，3 天後再看'):'');
+ if(b.s==='todo')act=btn('paid','標記已繳',1);
+ if(b.s==='paid')act=btn('ok','確認入帳',1)+btn('unpaid','沒有入帳，改回待繳');
+ const n=diff(x.d),left=n<0?'過了 '+-n+' 天':n===0?'今天':n===1?'明天':n+' 天後';
+ const cyc=({1:'每月',2:'每兩個月',6:'每半年',12:'每年'})[b.m||1];
+ return `<article style="--c:${x.c}"><button class="head" data-a="open" data-i="${i}" aria-expanded="${open===i}">
+ <span><span class="name">${esc(b.n)}</span><br><span class="dim">${x.what} ${x.d}</span>${b.s!=='done'&&b.s!=='todo'&&diff(b.due)<=3?`<br><span class="warn">${b.s==='wait'?'帳單未到':'未確認入帳'}，期限 ${b.due}</span>`:''}</span>
+ <span class="left">${b.s==='done'?'完成':left}</span></button>
+ ${open===i?`<div class="dim">${cyc}，${b.est?'推定期限':'繳費期限'} ${b.due}</div><div>${act}${btn('del',arm===i?'再按一次刪除':'刪除')}</div>`:''}</article>`}
+function info(b){
+ let d=b.s==='todo'?b.due:b.ck,what=b.s==='wait'?(b.ck!==b.exp?'再查看帳單':'帳單寄到'):b.s==='todo'?'繳費期限':'核對入帳';
+ if(b.s==='done'){d=b.due;what='期限'}
+ else if(b.s!=='todo'&&diff(b.due)<=3&&b.due<d){d=b.due;what='繳費期限'}
+ const n=diff(d);return{d,what,c:b.s==='done'?'#999':n<0?'#c22532':n===0?'#f2a23a':n===1?'#5b8dd9':n<=7?'#7b2878':'#999'}}
+function draw(){
+ const all=bills.map((b,i)=>({b,i,x:info(b)})).sort((p,q)=>p.x.d.localeCompare(q.x.d));
+ const group=(t,f)=>{const g=all.filter(o=>f(o.b,diff(o.x.d)));return g.length?`<h2>${t}</h2>`+g.map(o=>card(o.b,o.i,o.x)).join(''):''};
+ const live=(f)=>(b,n)=>b.s!=='done'&&f(n);
+ $('list').innerHTML=bills.length?group('已過期',live(n=>n<0))+group('今天',live(n=>n===0))+group('明天',live(n=>n===1))+group('未來 7 天',live(n=>n>1&&n<=7))+group('未來',live(n=>n>7))+group('已記錄',b=>b.s==='done'):'<div class="empty">還沒有帳單，按右上角「＋」新增。</div>';
+ $('undo').hidden=!prev;
+}
+$('list').onclick=ev=>{
+ const t=ev.target.closest('button');if(!t)return;
+ const a=t.dataset.a,i=+t.dataset.i,b=bills[i];
+ if(a==='open'){open=open===i?null:i;arm=null;return draw()}
+ if(a==='del'){if(arm!==i){arm=i;return draw()}return commit(()=>bills.splice(i,1))}
+ const real=a==='got'?$('r'+i).value:'';
+ if(a==='got'&&!real)return;
+ commit(()=>{
+  if(a==='got'){b.due=real;b.est=false;b.s='todo'}
+  if(a==='later')b.ck=plus(3);
+  if(a==='paid'){b.s='paid';b.ck=plus(3)}
+  if(a==='unpaid')b.s='todo';
+  if(a==='ok'){b.s='done';const k=b.m||1,e=nextCycle(b.exp,b.ed,k);bills.push({n:b.n,m:k,exp:e,ck:e,ed:b.ed,due:nextCycle(b.due,b.dd,k),dd:b.dd,est:true,s:'wait'})}
+ })};
+$('save').onclick=()=>{
+ const n=$('n').value.trim(),e=$('e').value,d=$('d').value;
+ $('err').textContent=n&&e&&d?'':'三個欄位都要填。';
+ if(!(n&&e&&d))return;
+ if(d<e){$('err').textContent='繳費期限早於收單日，請檢查月份和年份。';return}
+ commit(()=>bills.push({n,m:+$('m').value,exp:e,ck:e,ed:+e.slice(8),due:d,dd:+d.slice(8),est:true,s:'wait'}));
+ $('n').value=$('e').value=$('d').value='';$('add').hidden=true;
+};
+$('undo').onclick=()=>{bills=JSON.parse(prev);prev=null;open=null;arm=null;store();draw()};
+$('plus').onclick=()=>{$('add').hidden=!$('add').hidden};
+draw();
+</script>
+</body>
+</html>
