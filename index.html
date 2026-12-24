@@ -52,7 +52,7 @@ article{margin:0;border:0;border-left:8px solid var(--c);border-bottom:1px solid
 <button class="go" id="save">新增帳單</button> <span id="err" class="warn" role="alert"></span>
 </div>
 <div id="list"></div>
-<p style="padding:0 1rem"><button id="undo" hidden>復原上一步</button> <button id="exp">匯出副本</button> <button id="imp">匯入副本</button> <input type="file" id="file" accept=".json,application/json" hidden><span id="msg" class="dim" role="status"></span></p>
+<p style="padding:0 1rem"><button id="undo" hidden>復原上一步</button></p>
 </main>
 <script>
 const $=id=>document.getElementById(id),K='bill-line-v1';
@@ -119,20 +119,6 @@ $('t').onchange=()=>{const a=$('t').value==='auto';$('el').hidden=a;$('dl').text
 $('undo').onclick=()=>{bills=JSON.parse(prev);prev=null;open=null;arm=null;store();draw()};
 $('plus').onclick=()=>{$('add').hidden=!$('add').hidden};
 draw();
-const isDate=s=>/^\d{4}-\d\d-\d\d$/.test(s);
-const valid=a=>Array.isArray(a)&&a.every(b=>b&&typeof b.n==='string'&&['wait','todo','paid','done','auto'].includes(b.s)&&[b.exp,b.ck,b.due].every(isDate));
-$('exp').onclick=async()=>{
- const name='bills-'+today()+'.json',f=new File([JSON.stringify(bills,null,1)],name,{type:'application/json'});
- if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f]})}catch(x){}return}
- const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
-};
-$('imp').onclick=()=>$('file').click();
-$('file').onchange=async()=>{
- const f=$('file').files[0];if(!f)return;
- try{const a=JSON.parse(await f.text());if(!valid(a))throw 0;commit(()=>bills=a);$('msg').textContent='已匯入 '+a.length+' 筆，可按「復原上一步」取消。'}
- catch(x){$('msg').textContent='這個檔案不是有效的帳單副本。'}
- $('file').value='';
-};
 </script>
 </body>
 </html>
