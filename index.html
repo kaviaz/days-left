@@ -38,6 +38,7 @@ article{margin:0;border:0;border-left:8px solid var(--c);border-bottom:1px solid
 .name{font-size:1.2rem}.left{white-space:nowrap;font-size:1.15rem;color:var(--dim)}
 .empty{padding:1rem}
 #el[hidden]{display:none}
+h2 .rec{width:100%;border:0;background:none;color:inherit;padding:0;text-align:left}
 </style>
 </head>
 <body>
@@ -56,7 +57,7 @@ article{margin:0;border:0;border-left:8px solid var(--c);border-bottom:1px solid
 </main>
 <script>
 const $=id=>document.getElementById(id),K='bill-line-v1';
-let bills=[],prev=null,arm=null,open=null;
+let bills=[],prev=null,arm=null,open=null,rec=false;
 try{bills=JSON.parse(localStorage.getItem(K))||[]}catch(x){}
 const iso=d=>new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10);
 const today=()=>iso(new Date());
@@ -78,7 +79,7 @@ function card(b,i,x){
  const cyc=({1:'每月',2:'每兩個月',6:'每半年',12:'每年'})[b.m||1];
  return `<article style="--c:${x.c}"><button class="head" data-a="open" data-i="${i}" aria-expanded="${open===i}">
  <span><span class="name">${esc(b.n)}</span><br><span class="dim">${x.what} ${x.d}</span>${b.s==='auto'&&diff(b.due)<=0?'<br><span class="warn">請核對是否扣款成功</span>':''}${(b.s==='wait'||b.s==='paid')&&diff(b.due)<=3?`<br><span class="warn">${b.s==='wait'?'帳單未到':'未確認入帳'}，期限 ${b.due}</span>`:''}</span>
- <span class="left">${b.s==='done'?'完成':left}</span></button>
+ <span class="left">${b.s==='done'?(b.fin||'日期未記錄'):left}</span></button>
  ${open===i?`<div class="dim">${cyc}，${b.s==='auto'?'自動扣款日':b.est?'推定期限':'繳費期限'} ${b.due}</div><div>${act}${btn('del',arm===i?'再按一次刪除':'刪除')}</div>`:''}</article>`}
 function info(b){
  let d=b.s==='todo'?b.due:b.ck,what=b.s==='wait'?(b.ck!==b.exp?'再查看帳單':'帳單寄到'):b.s==='todo'?'繳費期限':b.s==='auto'?'自動扣款日':'核對入帳';
@@ -90,12 +91,13 @@ function draw(){
  const all=bills.map((b,i)=>({b,i,x:info(b)})).sort((p,q)=>p.x.d.localeCompare(q.x.d));
  const group=(t,f)=>{const g=all.filter(o=>f(o.b,diff(o.x.d)));return g.length?`<h2>${t}</h2>`+g.map(o=>card(o.b,o.i,o.x)).join(''):''};
  const live=(f)=>(b,n)=>b.s!=='done'&&f(n);
- $('list').innerHTML=bills.length?group('已過期',live(n=>n<0))+group('今天',live(n=>n===0))+group('明天',live(n=>n===1))+group('未來 7 天',live(n=>n>1&&n<=7))+group('未來',live(n=>n>7))+group('已記錄',b=>b.s==='done'):'<div class="empty">還沒有帳單，按右上角「＋」新增。</div>';
+ $('list').innerHTML=bills.length?group('已過期',live(n=>n<0))+group('今天',live(n=>n===0))+group('明天',live(n=>n===1))+group('未來 7 天',live(n=>n>1&&n<=7))+group('未來',live(n=>n>7))+`<h2><button class="rec" data-a="rec" aria-expanded="${rec}">已記錄清單 ${rec?'▾':'▸'}</button></h2>`+(rec?all.filter(o=>o.b.s==='done').sort((p,q)=>(q.b.fin||'').localeCompare(p.b.fin||'')).map(o=>card(o.b,o.i,o.x)).join(''):''):'<div class="empty">還沒有帳單，按右上角「＋」新增。</div>';
  $('undo').hidden=!prev;
 }
 $('list').onclick=ev=>{
  const t=ev.target.closest('button');if(!t)return;
  const a=t.dataset.a,i=+t.dataset.i,b=bills[i];
+ if(a==='rec'){rec=!rec;open=null;arm=null;return draw()}
  if(a==='open'){open=open===i?null:i;arm=null;return draw()}
  if(a==='del'){if(arm!==i){arm=i;return draw()}return commit(()=>bills.splice(i,1))}
  const real=a==='got'?$('r'+i).value:'';
@@ -105,7 +107,7 @@ $('list').onclick=ev=>{
   if(a==='later')b.ck=plus(3);
   if(a==='paid'){b.s='paid';b.ck=plus(3)}
   if(a==='unpaid'||a==='fail')b.s='todo';
-  if(a==='ok'){b.s='done';const k=b.m||1,e=nextCycle(b.exp,b.ed,k);bills.push({n:b.n,m:k,exp:e,ck:e,ed:b.ed,due:nextCycle(b.due,b.dd,k),dd:b.dd,est:true,s:'wait'});if(b.auto){const x=bills[bills.length-1];x.auto=true;x.s='auto';x.exp=x.ck=x.due}}
+  if(a==='ok'){b.s='done';b.fin=today();const k=b.m||1,e=nextCycle(b.exp,b.ed,k);bills.push({n:b.n,m:k,exp:e,ck:e,ed:b.ed,due:nextCycle(b.due,b.dd,k),dd:b.dd,est:true,s:'wait'});if(b.auto){const x=bills[bills.length-1];x.auto=true;x.s='auto';x.exp=x.ck=x.due}}
  })};
 $('save').onclick=()=>{
  const n=$('n').value.trim(),auto=$('t').value==='auto',d=$('d').value,e=auto?d:$('e').value;
