@@ -37,6 +37,7 @@ article{margin:0;border:0;border-left:8px solid var(--c);border-bottom:1px solid
 .head{display:flex;justify-content:space-between;gap:.8rem;width:100%;border:0;background:none;text-align:left;padding:0}
 .name{font-size:1.2rem}.left{white-space:nowrap;font-size:1.15rem;color:var(--dim)}
 .empty{padding:1rem}
+#el[hidden]{display:none}
 </style>
 </head>
 <body>
@@ -45,12 +46,13 @@ article{margin:0;border:0;border-left:8px solid var(--c);border-bottom:1px solid
 <div id="add" hidden>
 <label>名稱<input id="n" placeholder="例如：電費"></label>
 <label>繳費週期<select id="m"><option value="1">每月</option><option value="2">每兩個月</option><option value="6">每半年</option><option value="12">每年</option></select></label>
-<label>預估收單日<input id="e" type="date"></label>
-<label>這一期的推定繳費期限（不能早於收單日）<input id="d" type="date"></label>
+<label>繳款方式<select id="t"><option value="self">自行繳費</option><option value="auto">自動扣款</option></select></label>
+<label id="el">預估收單日<input id="e" type="date"></label>
+<label><span id="dl">這一期的推定繳費期限（不能早於收單日）</span><input id="d" type="date"></label>
 <button class="go" id="save">新增帳單</button> <span id="err" class="warn" role="alert"></span>
 </div>
 <div id="list"></div>
-<p><button id="undo" hidden>復原上一步</button></p>
+<p style="padding:0 1rem"><button id="undo" hidden>復原上一步</button> <button id="exp">匯出副本</button> <button id="imp">匯入副本</button> <input type="file" id="file" accept=".json,application/json" hidden><span id="msg" class="dim" role="status"></span></p>
 </main>
 <script>
 const $=id=>document.getElementById(id),K='bill-line-v1';
@@ -70,17 +72,19 @@ function card(b,i,x){
  let act='';
  if(b.s==='wait')act=`<label>帳單上的實際期限<input type="date" id="r${i}" value="${b.due}"></label>`+btn('got','收到帳單',1)+(diff(b.ck)<=0?btn('later','還沒到，3 天後再看'):'');
  if(b.s==='todo')act=btn('paid','標記已繳',1);
+ if(b.s==='auto'&&diff(b.due)<=0)act=btn('ok','確認已扣款',1)+btn('fail','扣款失敗，改自行繳');
  if(b.s==='paid')act=btn('ok','確認入帳',1)+btn('unpaid','沒有入帳，改回待繳');
  const n=diff(x.d),left=n<0?'過了 '+-n+' 天':n===0?'今天':n===1?'明天':n+' 天後';
  const cyc=({1:'每月',2:'每兩個月',6:'每半年',12:'每年'})[b.m||1];
  return `<article style="--c:${x.c}"><button class="head" data-a="open" data-i="${i}" aria-expanded="${open===i}">
- <span><span class="name">${esc(b.n)}</span><br><span class="dim">${x.what} ${x.d}</span>${b.s!=='done'&&b.s!=='todo'&&diff(b.due)<=3?`<br><span class="warn">${b.s==='wait'?'帳單未到':'未確認入帳'}，期限 ${b.due}</span>`:''}</span>
+ <span><span class="name">${esc(b.n)}</span><br><span class="dim">${x.what} ${x.d}</span>${b.s==='auto'&&diff(b.due)<=0?'<br><span class="warn">請核對是否扣款成功</span>':''}${(b.s==='wait'||b.s==='paid')&&diff(b.due)<=3?`<br><span class="warn">${b.s==='wait'?'帳單未到':'未確認入帳'}，期限 ${b.due}</span>`:''}</span>
  <span class="left">${b.s==='done'?'完成':left}</span></button>
- ${open===i?`<div class="dim">${cyc}，${b.est?'推定期限':'繳費期限'} ${b.due}</div><div>${act}${btn('del',arm===i?'再按一次刪除':'刪除')}</div>`:''}</article>`}
+ ${open===i?`<div class="dim">${cyc}，${b.s==='auto'?'自動扣款日':b.est?'推定期限':'繳費期限'} ${b.due}</div><div>${act}${btn('del',arm===i?'再按一次刪除':'刪除')}</div>`:''}</article>`}
 function info(b){
- let d=b.s==='todo'?b.due:b.ck,what=b.s==='wait'?(b.ck!==b.exp?'再查看帳單':'帳單寄到'):b.s==='todo'?'繳費期限':'核對入帳';
+ let d=b.s==='todo'?b.due:b.ck,what=b.s==='wait'?(b.ck!==b.exp?'再查看帳單':'帳單寄到'):b.s==='todo'?'繳費期限':b.s==='auto'?'自動扣款日':'核對入帳';
+ if(b.s==='auto')d=b.due;
  if(b.s==='done'){d=b.due;what='期限'}
- else if(b.s!=='todo'&&diff(b.due)<=3&&b.due<d){d=b.due;what='繳費期限'}
+ else if((b.s==='wait'||b.s==='paid')&&diff(b.due)<=3&&b.due<d){d=b.due;what='繳費期限'}
  const n=diff(d);return{d,what,c:b.s==='done'?'#999':n<0?'#c22532':n===0?'#f2a23a':n===1?'#5b8dd9':n<=7?'#7b2878':'#999'}}
 function draw(){
  const all=bills.map((b,i)=>({b,i,x:info(b)})).sort((p,q)=>p.x.d.localeCompare(q.x.d));
@@ -100,20 +104,35 @@ $('list').onclick=ev=>{
   if(a==='got'){b.due=real;b.est=false;b.s='todo'}
   if(a==='later')b.ck=plus(3);
   if(a==='paid'){b.s='paid';b.ck=plus(3)}
-  if(a==='unpaid')b.s='todo';
-  if(a==='ok'){b.s='done';const k=b.m||1,e=nextCycle(b.exp,b.ed,k);bills.push({n:b.n,m:k,exp:e,ck:e,ed:b.ed,due:nextCycle(b.due,b.dd,k),dd:b.dd,est:true,s:'wait'})}
+  if(a==='unpaid'||a==='fail')b.s='todo';
+  if(a==='ok'){b.s='done';const k=b.m||1,e=nextCycle(b.exp,b.ed,k);bills.push({n:b.n,m:k,exp:e,ck:e,ed:b.ed,due:nextCycle(b.due,b.dd,k),dd:b.dd,est:true,s:'wait'});if(b.auto){const x=bills[bills.length-1];x.auto=true;x.s='auto';x.exp=x.ck=x.due}}
  })};
 $('save').onclick=()=>{
- const n=$('n').value.trim(),e=$('e').value,d=$('d').value;
- $('err').textContent=n&&e&&d?'':'三個欄位都要填。';
+ const n=$('n').value.trim(),auto=$('t').value==='auto',d=$('d').value,e=auto?d:$('e').value;
+ $('err').textContent=n&&e&&d?'':'請把欄位填完。';
  if(!(n&&e&&d))return;
  if(d<e){$('err').textContent='繳費期限早於收單日，請檢查月份和年份。';return}
- commit(()=>bills.push({n,m:+$('m').value,exp:e,ck:e,ed:+e.slice(8),due:d,dd:+d.slice(8),est:true,s:'wait'}));
+ commit(()=>bills.push({n,m:+$('m').value,exp:e,ck:e,ed:+e.slice(8),due:d,dd:+d.slice(8),est:true,auto,s:auto?'auto':'wait'}));
  $('n').value=$('e').value=$('d').value='';$('add').hidden=true;
 };
+$('t').onchange=()=>{const a=$('t').value==='auto';$('el').hidden=a;$('dl').textContent=a?'這一期的自動扣款日':'這一期的推定繳費期限（不能早於收單日）'};
 $('undo').onclick=()=>{bills=JSON.parse(prev);prev=null;open=null;arm=null;store();draw()};
 $('plus').onclick=()=>{$('add').hidden=!$('add').hidden};
 draw();
+const isDate=s=>/^\d{4}-\d\d-\d\d$/.test(s);
+const valid=a=>Array.isArray(a)&&a.every(b=>b&&typeof b.n==='string'&&['wait','todo','paid','done','auto'].includes(b.s)&&[b.exp,b.ck,b.due].every(isDate));
+$('exp').onclick=async()=>{
+ const name='bills-'+today()+'.json',f=new File([JSON.stringify(bills,null,1)],name,{type:'application/json'});
+ if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f]})}catch(x){}return}
+ const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+$('imp').onclick=()=>$('file').click();
+$('file').onchange=async()=>{
+ const f=$('file').files[0];if(!f)return;
+ try{const a=JSON.parse(await f.text());if(!valid(a))throw 0;commit(()=>bills=a);$('msg').textContent='已匯入 '+a.length+' 筆，可按「復原上一步」取消。'}
+ catch(x){$('msg').textContent='這個檔案不是有效的帳單副本。'}
+ $('file').value='';
+};
 </script>
 </body>
 </html>
